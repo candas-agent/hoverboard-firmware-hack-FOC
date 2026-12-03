@@ -136,6 +136,9 @@ static int16_t hallTickDirection(int16_t prev, int16_t curr) {
 }
 #endif
 
+volatile uint32_t focCount = 0;        // Number of FOC interrupts, checked by the watchdog
+volatile uint32_t adcOverrunCount = 0; // Number of conversions that ended while the FOC was still running
+
 void TIM1_UP_IRQHandler(){
   // This runs once per TIM1 cycles because of the repetition counter
 
@@ -145,15 +148,17 @@ void TIM1_UP_IRQHandler(){
   // Run buzzer here as CC4 and ADC interrupts stop when timer output is disabled
   runBuzzer();
 
-  // Start regular ADC. Interrupts off: this is a read-modify-write of ADC1->CR2, which the FOC interrupt
-  // also changes (switchADC), so it could restore the old injected trigger
-  __disable_irq();
-  SET_BIT(ADC1->CR2, (ADC_CR2_SWSTART | ADC_CR2_EXTTRIG));
-  __enable_irq();
+  // Regular ADC (battery, button, inputs, temperature): started by the FOC interrupt. Only while that interrupt is
+  // stopped (hardware break) it is started here, so that the battery voltage and the button keep being read.
+  // Interrupts off: read-modify-write of ADC1->CR2, which the FOC interrupt also changes (switchADC)
+  static uint32_t focCountPrev;
+  if (focCount == focCountPrev) {
+    __disable_irq();
+    SET_BIT(ADC1->CR2, (ADC_CR2_SWSTART | ADC_CR2_EXTTRIG));
+    __enable_irq();
+  }
+  focCountPrev = focCount;
 }
-
-volatile uint32_t focCount = 0;        // Number of FOC interrupts, checked by the watchdog
-volatile uint32_t adcOverrunCount = 0; // Number of conversions that ended while the FOC was still running
 
 // Bench only (simplefoc-work#58): raw injected readings per motor at the start of the FOC interrupt
 typedef struct { uint32_t jdr1, jdr2, jdr3, jsqr1, jsqr2, cr2, sr, count, same, sameMax; } adcDbg_t;
@@ -176,6 +181,14 @@ void ADC1_2_IRQHandler(void){
 
   // Reconfigure ADC triggers and channels to sample the alternate motor
   switchADC();
+
+  // Regular ADC started here, right after an injected conversion, every other interrupt (16 kHz): the sequence
+  // (about 21 us at 108 MHz, 26 us at 64 MHz) ends before the next injected trigger (31 us later). Started from the
+  // TIM1 update, it collided with the left motor measurement (TIM8 half a period apart): the GD32F103 then returned
+  // exactly 2048 on both phase currents of the left motor, whenever an injected conversion interrupted the sequence
+  static uint8_t regularTurn;
+  regularTurn ^= 1;
+  if (regularTurn) SET_BIT(ADC1->CR2, (ADC_CR2_SWSTART | ADC_CR2_EXTTRIG));
 
   // Run FOC calculation and update PWM
   runFOC();
@@ -546,8 +559,6 @@ static void checkOffsets(motor_t *motor){
 void calibration(motor_t *motor){
   #define SAMPLES   1000 // Number of samples for each test. Higher can overflow
   #define WAIT      1000 // Number of cycles to wait
-  #define OFFSET_WAIT 8000 // Test 0: 0.5 s at 16 kHz with the bridge on before measuring, the phase current amplifiers
-                           // drift while the bridge is off (until then) and take longer than WAIT to come back
   #define TEST_PWM  80   // PWM value for tests
   #define PHASE_CHECK_THRESHOLD 10 // Value must be higher than this
   #define END_ANGLE 3 * 16 * 360 
@@ -726,7 +737,7 @@ void calibration(motor_t *motor){
       motor->duty[0] = (motor->test == 0) ? midpoint : (motor->test == 1) ? pwmTicks(pwm) : 0;
       motor->duty[1] = (motor->test == 0) ? midpoint : (motor->test == 2) ? pwmTicks(pwm) : 0;
       motor->duty[2] = (motor->test == 0) ? midpoint : (motor->test == 3) ? pwmTicks(pwm) : 0;
-      if (motor->calib[motor->test].count++ == (motor->test == 0 ? OFFSET_WAIT : WAIT) - 1) motor->state++;
+      if (motor->calib[motor->test].count++ == WAIT - 1) motor->state++;
       break;  
     case 12:
       // Initialize variables
