@@ -202,6 +202,11 @@ int main(void) {
 
   SystemClock_Config();
 
+  // Bench measurement only: CPU cycle counter (DWT)
+  CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
+  DWT->CYCCNT = 0;
+  DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
+
   HAL_Delay(STARTUP_DELAY_MS); // Wait to prevent spurious power-on when MCU is briefly back-powered (e.g. via UART). If the supply disappears, the MCU will simply lose power and not latch on.
 
   __HAL_RCC_DMA1_CLK_DISABLE();

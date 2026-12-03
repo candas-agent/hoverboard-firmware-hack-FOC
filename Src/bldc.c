@@ -101,7 +101,12 @@ static int16_t hallTickDirection(int16_t prev, int16_t curr) {
 // =================================
 // DMA interrupt frequency =~ 16 kHz
 // =================================
+// Bench measurement only (Candas1/simplefoc-work#58): DWT cycles, read by SWD
+volatile uint32_t focCount, isrCycles, isrCyclesMax, stepCyclesL, stepCyclesLMax, stepCyclesR, stepCyclesRMax;
+
 void DMA1_Channel1_IRQHandler(void) {
+  uint32_t isrStart = DWT->CYCCNT;
+  focCount++;
 
   DMA1->IFCR = DMA_IFCR_CTCIF1;
   // HAL_GPIO_WritePin(LED_PORT, LED_PIN, 1);
@@ -208,7 +213,10 @@ void DMA1_Channel1_IRQHandler(void) {
     
     /* Step the controller */
     #ifdef MOTOR_LEFT_ENA    
+    uint32_t stepStart = DWT->CYCCNT;
     BLDC_controller_step(rtM_Left);
+    stepCyclesL = DWT->CYCCNT - stepStart;
+    if (stepCyclesL > stepCyclesLMax) stepCyclesLMax = stepCyclesL;
     #endif
 
     /* Get motor outputs here */
@@ -254,7 +262,10 @@ void DMA1_Channel1_IRQHandler(void) {
     
     /* Step the controller */
     #ifdef MOTOR_RIGHT_ENA
+    uint32_t stepStartR = DWT->CYCCNT;
     BLDC_controller_step(rtM_Right);
+    stepCyclesR = DWT->CYCCNT - stepStartR;
+    if (stepCyclesR > stepCyclesRMax) stepCyclesRMax = stepCyclesR;
     #endif
 
     /* Get motor outputs here */
@@ -284,4 +295,6 @@ void DMA1_Channel1_IRQHandler(void) {
  
  // ###############################################################################
 
+  isrCycles = DWT->CYCCNT - isrStart;
+  if (isrCycles > isrCyclesMax) isrCyclesMax = isrCycles;
 }
