@@ -155,8 +155,13 @@ void TIM1_UP_IRQHandler(){
 volatile uint32_t focCount = 0;        // Number of FOC interrupts, checked by the watchdog
 volatile uint32_t adcOverrunCount = 0; // Number of conversions that ended while the FOC was still running
 
+// Bench profiling only: cycles from the interrupt start at each point, per motor
+volatile uint32_t profStart, prof[2][8];
+#define PROF(k) (prof[motorN][k] = DWT->CYCCNT - profStart)
+
 void ADC1_2_IRQHandler(void){
   uint32_t start = DWT->CYCCNT;
+  profStart = start;
   // No __disable_irq() here: this is the only interrupt at priority 0, nothing can preempt it
   focCount++;
   // Clear the flags first, so that a conversion ending during the FOC calculation can be seen at the end
@@ -164,9 +169,11 @@ void ADC1_2_IRQHandler(void){
 
   // Reconfigure ADC triggers and channels to sample the alternate motor
   switchADC();
+  PROF(0);
 
   // Run FOC calculation and update PWM
   runFOC();
+  PROF(6);
 
   // The next conversion already ended: the FOC calculation took too long. Its interrupt is already
   // pending in the NVIC, so it runs right after this one, late
@@ -176,6 +183,7 @@ void ADC1_2_IRQHandler(void){
   __HAL_ADC_CLEAR_FLAG(&hadc1, (ADC_FLAG_JSTRT | ADC_FLAG_JEOC));
 
   motor_t *motor = (motorN == 0) ? &motorL : &motorR;
+  PROF(7);
   motor->focCycles = DWT->CYCCNT - start;
   if (motor->focCycles > motor->focCyclesMax) motor->focCyclesMax = motor->focCycles;
 }
@@ -308,6 +316,7 @@ uint8_t deadTimeTicks(void){
 }
 
 void runMotor(motor_t *motor){
+  PROF(1);
   // ############################### MOTOR CONTROL ###############################
 
   /* Set motor inputs here */
@@ -334,7 +343,9 @@ void runMotor(motor_t *motor){
   }
 
   // Run calibration/tests
+  PROF(2);
   calibration(motor);
+  PROF(3);
   
   /* Step the controller */
   uint32_t start = DWT->CYCCNT;
@@ -344,6 +355,7 @@ void runMotor(motor_t *motor){
     BLDC_controller_step(rtM_Right);
   }
   motor->stepCycles = DWT->CYCCNT - start;
+  PROF(4);
   if (motor->stepCycles > motor->stepCyclesMax) motor->stepCyclesMax = motor->stepCycles;
   
   if (motor->test> 3){
@@ -363,6 +375,7 @@ void runMotor(motor_t *motor){
   motor->htim->Instance->CCR2  = motor->duty[1];
   motor->htim->Instance->CCR3  = motor->duty[2];
   motor->htim->Instance->CCR4  = motor->samplingPoint;
+  PROF(5);
 
   // Bridge off (wheel free) while the motors are disabled or in error, and during the offset measurement (test 0, even
   // if the motors are already enabled): a turning wheel is not short-circuited. On during the requested tests 1-4.
