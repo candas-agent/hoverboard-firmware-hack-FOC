@@ -156,7 +156,7 @@
 
 // ############################## DEFAULT SETTINGS ############################
 // Default settings will be applied at the end of this config file if not set before
-#define INACTIVITY_TIMEOUT        0       // bench-58-usart: off. Minutes of not driving until poweroff. it is not very precise. Set to 0 to deactivate
+#define INACTIVITY_TIMEOUT        8       // Minutes of not driving until poweroff. it is not very precise. Set to 0 to deactivate
 #define BEEPS_BACKWARD            0       // 0 or 1
 #define ADC_MARGIN                100     // ADC input margin applied on the raw ADC min and max to make sure the MIN and MAX values are reached even in the presence of noise
 #define ADC_PROTECT_TIMEOUT       100     // ADC Protection: number of wrong / missing input commands before safety state is taken
