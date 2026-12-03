@@ -136,7 +136,12 @@ static int16_t hallTickDirection(int16_t prev, int16_t curr) {
 }
 #endif
 
+// Bench timing only: timer counter (bit 15 = counting down) at points of the FOC and TIM1_UP interrupts
+volatile uint16_t tmEntry[2], tmWrite[2], tmUp;
+#define TM(tim) ((uint16_t)((tim)->CNT | (((tim)->CR1 & TIM_CR1_DIR) ? 0x8000 : 0)))
+
 void TIM1_UP_IRQHandler(){
+  tmUp = TM(TIM1);
   // This runs once per TIM1 cycles because of the repetition counter
 
   WRITE_REG(TIM1->SR, ~(TIM_SR_UIF));
@@ -159,6 +164,9 @@ void ADC1_2_IRQHandler(void){
   uint32_t start = DWT->CYCCNT;
   // No __disable_irq() here: this is the only interrupt at priority 0, nothing can preempt it
   focCount++;
+  // Timer of the motor just measured: TIM1 if the trigger in use is TIM1_CC4 (right)
+  uint8_t m = (READ_BIT(ADC1->CR2, ADC_CR2_JEXTSEL) == ADC1_2_3_EXTERNALTRIGINJEC_T1_CC4);
+  tmEntry[m] = TM(m ? TIM1 : TIM8);
   // Clear the flags first, so that a conversion ending during the FOC calculation can be seen at the end
   __HAL_ADC_CLEAR_FLAG(&hadc1, (ADC_FLAG_JSTRT | ADC_FLAG_JEOC));
 
@@ -327,6 +335,7 @@ void runMotor(motor_t *motor){
   motor->htim->Instance->CCR2  = motor->duty[1];
   motor->htim->Instance->CCR3  = motor->duty[2];
   motor->htim->Instance->CCR4  = motor->samplingPoint;
+  tmWrite[motor->num] = TM(motor->htim->Instance);
 
   // Bridge off (wheel free) while the motors are disabled or in error, and during the offset measurement (test 0, even
   // if the motors are already enabled): a turning wheel is not short-circuited. On during the requested tests 1-4.
