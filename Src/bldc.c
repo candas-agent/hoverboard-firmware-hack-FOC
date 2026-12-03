@@ -155,8 +155,20 @@ void TIM1_UP_IRQHandler(){
 volatile uint32_t focCount = 0;        // Number of FOC interrupts, checked by the watchdog
 volatile uint32_t adcOverrunCount = 0; // Number of conversions that ended while the FOC was still running
 
+// Bench only (simplefoc-work#58): raw injected readings per motor at the start of the FOC interrupt
+typedef struct { uint32_t jdr1, jdr2, jdr3, jsqr1, jsqr2, cr2, sr, count, same, sameMax; } adcDbg_t;
+volatile adcDbg_t adcDbg[2];
+
 void ADC1_2_IRQHandler(void){
   uint32_t start = DWT->CYCCNT;
+  {
+    uint8_t n = (READ_BIT(ADC1->CR2, ADC_CR2_JEXTSEL) == ADC1_2_3_EXTERNALTRIGINJEC_T1_CC4);
+    volatile adcDbg_t *d = &adcDbg[n];
+    uint32_t j1 = ADC1->JDR1, j2 = ADC2->JDR1;
+    if (j1 == d->jdr1 && j2 == d->jdr2) { if (++d->same > d->sameMax) d->sameMax = d->same; } else d->same = 0;
+    d->jdr1 = j1; d->jdr2 = j2; d->jdr3 = ADC3->JDR1; d->jsqr1 = ADC1->JSQR; d->jsqr2 = ADC2->JSQR;
+    d->cr2 = ADC1->CR2; d->sr = ADC1->SR; d->count++;
+  }
   // No __disable_irq() here: this is the only interrupt at priority 0, nothing can preempt it
   focCount++;
   // Clear the flags first, so that a conversion ending during the FOC calculation can be seen at the end
