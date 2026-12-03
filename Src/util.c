@@ -1564,7 +1564,7 @@ int8_t onoffpressed(void){
    #if BOARD_VARIANT == 1
      return HAL_GPIO_ReadPin(BUTTON_PORT, BUTTON_PIN);
    #else
-     return adc_buffer.onoff > 200;
+     return 0;  // bench-58-orig-usart: PA1 reads about 2225 on the GD32 3946 whatever the button
    #endif
 }
 
